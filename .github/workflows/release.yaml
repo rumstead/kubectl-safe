@@ -17,6 +17,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GOLANG_VERSION }}
+          check-latest: true
       - name: GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
