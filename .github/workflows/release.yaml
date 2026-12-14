@@ -5,7 +5,7 @@ on:
       - '*.*.*'
 env:
   # Golang version to use across CI steps
-  GOLANG_VERSION: '1.26'
+  GOLANG_VERSION: '1.27'
 
 jobs:
   goreleaser:
@@ -17,6 +17,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GOLANG_VERSION }}
+          check-latest: true
       - name: GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
