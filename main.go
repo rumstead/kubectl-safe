@@ -16,14 +16,21 @@ limitations under the License.
 package main
 
 import (
-	"github.com/rumstead/kubectl-safe/cmd"
-	"k8s.io/klog/v2"
+	"errors"
+	"fmt"
 	"os"
+
+	"github.com/rumstead/kubectl-safe/cmd"
 )
 
 func main() {
-	if err := cmd.Execute(); err != nil {
-		klog.Error(err)
+	err := cmd.Execute()
+	var code cmd.ExitCode
+	switch {
+	case errors.As(err, &code):
+		os.Exit(int(code))
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "kubectl-safe:", err)
 		os.Exit(1)
 	}
 }
