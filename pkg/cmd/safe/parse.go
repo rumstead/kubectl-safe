@@ -36,7 +36,7 @@ var globalValueFlags = map[string]bool{
 	"--cache-dir": true, "--certificate-authority": true, "--client-certificate": true,
 	"--client-key": true, "--cluster": true, "--context": true, "--kubeconfig": true,
 	"--kuberc": true, "--log-flush-frequency": true, "--namespace": true, "-n": true,
-	"--password": true, "--profile": true, "--profile-output": true,
+	"--password": true, "--profile": true, "--profile-output": true, "--proxy-url": true,
 	"--request-timeout": true, "--server": true, "-s": true, "--tls-server-name": true,
 	"--token": true, "--user": true, "--username": true, "--v": true, "-v": true,
 	"--vmodule": true,
