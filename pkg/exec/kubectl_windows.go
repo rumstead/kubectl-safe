@@ -18,3 +18,8 @@ func KubeCtl(args []string) error {
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
+
+// OpenTTY opens the console for reading.
+func OpenTTY() (*os.File, error) {
+	return os.Open("CONIN$")
+}

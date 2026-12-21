@@ -2,125 +2,97 @@ package safe
 
 import (
 	"bufio"
-	"errors"
-	"fmt"
-	"io/fs"
 	"os"
 	"strings"
-
-	"k8s.io/klog/v2"
 )
 
-func IsSafe(verb string, args []string) (bool, error) {
-	isVerbSafe, err := isVerbSafe(verb)
+const (
+	// KubectlSafeCommands is a csv of commands or a path to a file containing a set of safe commands
+	KubectlSafeCommands = "KUBECTL_SAFE_COMMANDS"
+	// KubectlUnsafeCommands is a csv of commands or a path to a file containing a set of unsafe commands
+	KubectlUnsafeCommands = "KUBECTL_UNSAFE_COMMANDS"
+)
+
+var defaultSafeCommands = []string{
+	"get", "describe", "explain", "cluster-info", "top", "config", "logs",
+	"diff", "completion", "alpha", "api-resources", "api-versions", "plugin",
+	"version", "krew", "help", "options", "events", "wait", "kustomize",
+	"port-forward",
+}
+
+// Read-only subcommands of verbs that otherwise prompt.
+var safeSubcommands = map[string][]string{
+	"rollout": {"status", "history"},
+	"auth":    {"can-i", "whoami"},
+	"apply":   {"view-last-applied"},
+}
+
+type commandSet map[string]bool
+
+func newCommandSet(cmds ...string) commandSet {
+	set := commandSet{}
+	for _, c := range cmds {
+		if c = strings.TrimSpace(c); c != "" {
+			set[c] = true
+		}
+	}
+	return set
+}
+
+// isCommandSafe reports whether the verb runs without a prompt.
+func isCommandSafe(inv Invocation, lists CommandLists) (bool, error) {
+	unsafeEnv, err := parseCommands(KubectlUnsafeCommands)
 	if err != nil {
 		return false, err
 	}
-	isDryRun := isDryRun(args)
-	return isVerbSafe || isDryRun, nil
-}
+	if len(unsafeEnv) > 0 {
+		return !unsafeEnv[inv.Verb], nil
+	}
+	safeEnv, err := parseCommands(KubectlSafeCommands)
+	if err != nil {
+		return false, err
+	}
+	if len(safeEnv) > 0 {
+		return safeEnv[inv.Verb], nil
+	}
 
-func isVerbSafe(verb string) (bool, error) {
-	if verb == "" {
+	if newCommandSet(lists.Unsafe...)[inv.Verb] {
+		return false, nil
+	}
+	if newCommandSet(defaultSafeCommands...)[inv.Verb] || newCommandSet(lists.Safe...)[inv.Verb] {
 		return true, nil
 	}
-
-	// first check if the verb is configured as unsafe
-	unsafeCommands, err := getUnSafeCommands()
-	if err != nil {
-		return false, err
-	}
-	if len(unsafeCommands.cmds) > 0 {
-		// if unsafeCommands contains the verb, it is unsafe
-		return !unsafeCommands.Contains(verb), nil
-	}
-	// second check if it configured as safe
-	safeCommands, err := getSafeCommands()
-	if err != nil {
-		return false, err
-	}
-	return safeCommands.Contains(verb), nil
+	return newCommandSet(safeSubcommands[inv.Verb]...)[inv.Subcommand], nil
 }
 
-func getUnSafeCommands() (*Commands, error) {
-	commands, err := parseCommands(KubectlUnsafeCommands)
+// parseCommands reads env as a path to a file of commands, one per line, or a csv.
+func parseCommands(env string) (commandSet, error) {
+	value := os.Getenv(env)
+	if value == "" {
+		return nil, nil
+	}
+	if info, err := os.Stat(value); err == nil && info.Mode().IsRegular() {
+		return getCommandsFromFile(value)
+	}
+	return newCommandSet(strings.Split(value, ",")...), nil
+}
+
+func getCommandsFromFile(name string) (commandSet, error) {
+	file, err := os.Open(name)
 	if err != nil {
 		return nil, err
 	}
-	return commands, nil
-}
+	defer file.Close() //nolint:errcheck
 
-func isDryRun(cmd []string) bool {
-	for _, c := range cmd {
-		if strings.Contains(c, "--dry-run") {
-			return true
-		}
-	}
-	return false
-}
-
-func getSafeCommands() (*Commands, error) {
-	commands, err := parseCommands(KubectlSafeCommands)
-	if err != nil {
-		return nil, err
-	}
-	if len(commands.cmds) == 0 {
-		return &DefaultSafeCommands, nil
-	}
-	return commands, nil
-}
-
-func parseCommands(env string) (*Commands, error) {
-	commands := os.Getenv(env)
-	if commands == "" {
-		return &EmptyCommands, nil
-	}
-	// commands can be a csv of strings or a file path
-	if _, err := os.Stat(commands); errors.Is(err, fs.ErrNotExist) {
-		cmds := strings.Split(commands, ",")
-		if len(cmds) >= 1 {
-			return getCommandsFromSlice(cmds)
-		}
-		return nil, fmt.Errorf("%s was provided by %s but its neither a word or existing file", commands, env)
-	}
-	return getCommandsFromFile(commands)
-}
-
-func getCommandsFromFile(commands string) (*Commands, error) {
-	readCommands := NewCommands()
-	file, err := os.Open(commands)
-	if err != nil {
-		return nil, err
-	}
-	defer func(file *os.File) {
-		err = file.Close()
-		if err != nil {
-			klog.Errorf("error closing file %s: %v", file.Name(), err)
-		}
-	}(file)
-	klog.V(3).Infof("reading commands from %s.\n", commands)
+	var cmds []string
 	scanner := bufio.NewScanner(file)
-	// scanner has a 64k limit on lines... i hope that is never reached
 	for scanner.Scan() {
-		token := scanner.Text()
-		klog.V(3).Infof("adding %s command to the safe list.\n", token)
-		readCommands.Add(token)
+		if line := strings.TrimSpace(scanner.Text()); !strings.HasPrefix(line, "#") {
+			cmds = append(cmds, line)
+		}
 	}
-
-	if err = scanner.Err(); err != nil {
+	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	return &readCommands, nil
-}
-
-func getCommandsFromSlice(cmds []string) (*Commands, error) {
-	commands := NewCommands()
-	for i := range cmds {
-		commands.Add(cmds[i])
-	}
-	return &commands, nil
-}
-
-func NewCommands() Commands {
-	return Commands{cmds: make(map[string]Void)}
+	return newCommandSet(cmds...), nil
 }

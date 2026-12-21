@@ -22,3 +22,8 @@ func KubeCtl(args []string) error {
 	argv := append([]string{path}, args...)
 	return syscall.Exec(path, argv, os.Environ())
 }
+
+// OpenTTY opens the controlling terminal for reading.
+func OpenTTY() (*os.File, error) {
+	return os.Open("/dev/tty")
+}
