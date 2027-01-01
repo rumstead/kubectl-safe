@@ -3,7 +3,7 @@ module github.com/rumstead/kubectl-safe
 go 1.26
 
 require (
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25
 	github.com/spf13/cobra v1.10.2
 	sigs.k8s.io/yaml v1.6.0
 )
